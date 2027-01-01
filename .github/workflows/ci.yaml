@@ -1,0 +1,68 @@
+name: Continuous Integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      viewer: ${{ steps.filter.outputs.viewer }}
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            viewer:
+              - 'apps/viewer/**'
+              - 'Makefile'
+              - '.github/workflows/ci.yaml'
+            rust:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'crates/**'
+              - 'data/metadata/**'
+              - 'apps/viewer/public/synthetic-footprint.geojson'
+              - 'Makefile'
+              - '.github/workflows/ci.yaml'
+
+  viewer:
+    needs: changes
+    if: needs.changes.outputs.viewer == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/viewer/package-lock.json
+      - name: Install and build viewer
+        run: |
+          make install
+          make build
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Rust and run checks
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          make fmt test
