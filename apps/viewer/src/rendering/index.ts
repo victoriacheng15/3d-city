@@ -1,9 +1,15 @@
+import { mergeBuildings } from "./batching";
 import { sunlightDate, sunPosition } from "../lighting";
 import { orbitDurationMs, orbitPosition } from "../camera";
 import { downloadResult, summarizeFrames } from "../performance";
 import type { getViewerElements } from "../ui";
 
 type ViewerElements = ReturnType<typeof getViewerElements>;
+type RenderMode = "individual" | "batched";
+type ModeResult = ReturnType<typeof summarizeFrames> & {
+  maxDrawCalls: number;
+  maxTriangles: number;
+};
 
 const assetUrl = new URL("./vancouver-downtown.glb", document.baseURI).href;
 const numberFormat = new Intl.NumberFormat();
@@ -70,16 +76,14 @@ export async function startViewer(ui: ViewerElements) {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  let buildings;
-  try {
-    ({ scene: buildings } = await new GLTFLoader().loadAsync(assetUrl));
-  } catch (error) {
+  const model = await new GLTFLoader().loadAsync(assetUrl).catch((error: unknown) => {
     renderer.dispose();
     controls.dispose();
     ui.status.textContent = "Could not load the downtown Vancouver sample.";
     console.error(error);
-    return;
-  }
+  });
+  if (!model) return;
+  const buildings = model.scene;
   scene.add(buildings);
   const coverage = { lidarDerived: 0, placeholders: 0 };
   buildings.traverse((node: {
@@ -115,7 +119,6 @@ export async function startViewer(ui: ViewerElements) {
   const firstSceneMs = performance.now();
   ui.status.hidden = true;
   ui.reset.disabled = false;
-  ui.baseline.disabled = false;
   ui.sunTime.disabled = false;
   ui.showShadows.disabled = false;
   ui.reset.addEventListener("click", () => {
@@ -125,24 +128,39 @@ export async function startViewer(ui: ViewerElements) {
     updateSunlight();
   });
 
+  const batched = new three.Group();
+  batched.visible = false;
+  scene.add(batched);
+
+  function showMode(mode: RenderMode) {
+    buildings.visible = mode === "individual";
+    batched.visible = mode === "batched";
+    ui.renderMode.value = mode;
+  }
+
   let report: object | undefined;
   let run: {
+    mode: RenderMode;
     startedAt?: number;
     previousAt?: number;
     frameTimes: number[];
-    drawCalls: number[];
-    triangles: number[];
+    maxDrawCalls: number;
+    maxTriangles: number;
     width: number;
     height: number;
+    previousMode: RenderMode;
+    individual?: ModeResult;
   } | undefined;
 
   function endRun() {
+    if (run) showMode(run.previousMode);
     run = undefined;
     controls.enabled = true;
     ui.reset.disabled = false;
     ui.baseline.disabled = false;
     ui.sunTime.disabled = false;
     ui.showShadows.disabled = false;
+    ui.renderMode.disabled = false;
   }
 
   function cancelRun(message: string) {
@@ -152,27 +170,31 @@ export async function startViewer(ui: ViewerElements) {
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) cancelRun("Baseline canceled when the tab was hidden.");
+    if (document.hidden) cancelRun("Comparison canceled when the tab was hidden.");
   });
 
   ui.baseline.addEventListener("click", () => {
     report = undefined;
     ui.download.hidden = true;
     ui.result.hidden = false;
-    ui.result.textContent = "Measuring one 12-second orbit…";
+    ui.result.textContent = "Measuring individual buildings, then batched geometry (12 seconds each)…";
     ui.reset.disabled = true;
     ui.baseline.disabled = true;
     ui.sunTime.disabled = true;
     ui.showShadows.disabled = true;
+    ui.renderMode.disabled = true;
     controls.reset();
     controls.enabled = false;
     run = {
+      mode: "individual",
+      previousMode: ui.renderMode.value === "batched" ? "batched" : "individual",
       frameTimes: [],
-      drawCalls: [],
-      triangles: [],
+      maxDrawCalls: 0,
+      maxTriangles: 0,
       width: ui.canvas.width,
       height: ui.canvas.height,
     };
+    showMode("individual");
   });
   ui.download.addEventListener("click", () => {
     if (report) downloadResult(report);
@@ -182,7 +204,7 @@ export async function startViewer(ui: ViewerElements) {
   let windowStartedAt = performance.now();
   renderer.setAnimationLoop((now: number) => {
     if (run && (run.width !== ui.canvas.width || run.height !== ui.canvas.height)) {
-      cancelRun("Baseline canceled because the viewport changed.");
+      cancelRun("Comparison canceled because the viewport changed.");
     }
 
     if (run) {
@@ -198,35 +220,51 @@ export async function startViewer(ui: ViewerElements) {
     if (run && run.startedAt !== undefined) {
       if (run.previousAt !== undefined && now > run.previousAt) {
         run.frameTimes.push(now - run.previousAt);
-        run.drawCalls.push(calls);
-        run.triangles.push(triangles);
+        run.maxDrawCalls = Math.max(run.maxDrawCalls, calls);
+        run.maxTriangles = Math.max(run.maxTriangles, triangles);
       }
       run.previousAt = now;
       if (now - run.startedAt >= orbitDurationMs && run.frameTimes.length > 0) {
-        const stats = summarizeFrames(run.frameTimes);
-        report = {
-          scenario: "vancouver-orbit-v1",
-          heightCoverage: coverage,
-          lighting: {
-            date: sunlightDate,
-            timezone: "America/Vancouver",
-            localMinutes: ui.sunTime.valueAsNumber,
-            shadows: sun.castShadow,
-          },
-          date: new Date().toISOString(),
-          browser: navigator.userAgent,
-          cssViewport: [ui.canvas.clientWidth, ui.canvas.clientHeight],
-          drawingBuffer: [run.width, run.height],
-          devicePixelRatio: window.devicePixelRatio,
-          rendererPixelRatio: renderer.getPixelRatio(),
-          firstSceneMs,
-          ...stats,
-          maxDrawCalls: Math.max(...run.drawCalls),
-          maxTriangles: Math.max(...run.triangles),
+        const result = {
+          ...summarizeFrames(run.frameTimes),
+          maxDrawCalls: run.maxDrawCalls,
+          maxTriangles: run.maxTriangles,
         };
-        ui.result.textContent = `Baseline: ${stats.averageFps.toFixed(1)} FPS average, ${stats.p95Ms.toFixed(1)} ms p95 frame time.`;
-        ui.download.hidden = false;
-        endRun();
+
+        if (run.mode === "individual") {
+          run = {
+            ...run, mode: "batched", individual: result, startedAt: undefined,
+            previousAt: undefined, frameTimes: [], maxDrawCalls: 0, maxTriangles: 0,
+          };
+          showMode("batched");
+        } else if (run.individual) {
+          const individual = run.individual;
+          report = {
+            scenario: "vancouver-orbit-v1",
+            heightCoverage: coverage,
+            lighting: {
+              date: sunlightDate,
+              timezone: "America/Vancouver",
+              localMinutes: ui.sunTime.valueAsNumber,
+              shadows: sun.castShadow,
+            },
+            date: new Date().toISOString(),
+            browser: navigator.userAgent,
+            cssViewport: [ui.canvas.clientWidth, ui.canvas.clientHeight],
+            drawingBuffer: [run.width, run.height],
+            devicePixelRatio: window.devicePixelRatio,
+            rendererPixelRatio: renderer.getPixelRatio(),
+            firstSceneMs,
+            individual,
+            batched: result,
+          };
+          const describe = (mode: ModeResult) =>
+            `${mode.averageFps.toFixed(1)} FPS, ${mode.p95Ms.toFixed(1)} ms p95, ${mode.maxDrawCalls} draw calls, ${numberFormat.format(mode.maxTriangles)} triangles`;
+          ui.result.textContent =
+            `Individual: ${describe(individual)}. Batched: ${describe(result)}.`;
+          ui.download.hidden = false;
+          endRun();
+        }
       }
     }
 
@@ -239,4 +277,26 @@ export async function startViewer(ui: ViewerElements) {
       frameCount = 0;
     }
   });
+  // Prepare the optional batch after the original scene is visible.
+  try {
+    const { deinterleaveGeometry, mergeGeometries } =
+      await loadModule("three/addons/utils/BufferGeometryUtils.js");
+    for (const { geometry, material } of mergeBuildings(buildings, deinterleaveGeometry, mergeGeometries)) {
+      const mesh = new three.Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      batched.add(mesh);
+    }
+    if (batched.children.length === 0) throw new Error("The scene has no building meshes.");
+    ui.baseline.disabled = false;
+    ui.renderMode.disabled = false;
+    ui.renderMode.addEventListener("change", () => showMode(
+      ui.renderMode.value === "batched" ? "batched" : "individual",
+    ));
+  } catch (error) {
+    ui.result.hidden = false;
+    ui.result.textContent = "Batched geometry is unavailable. Individual buildings are still visible.";
+    console.error(error);
+  }
+
 }
