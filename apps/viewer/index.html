@@ -26,6 +26,7 @@
             <p id="height-summary">500 × 500 m · 2015 building footprints</p>
           </div>
           <div class="actions">
+            <a id="streaming-link" href="?mode=streaming">Stream tiles</a>
             <button id="reset-view" type="button" disabled>Reset view</button>
             <button id="run-baseline" type="button" disabled>Compare modes</button>
           </div>
@@ -35,7 +36,7 @@
           <input id="sun-time" type="range" min="300" max="1320" step="15" value="780" disabled />
           <output id="sun-time-label" for="sun-time">13:00</output>
           <label><input id="show-shadows" type="checkbox" checked disabled /> Shadows</label>
-          <label for="render-mode">Rendering</label>
+          <label id="render-mode-label" for="render-mode">Rendering</label>
           <select id="render-mode" disabled>
             <option value="individual">Individual buildings</option>
             <option value="batched">Batched geometry</option>
@@ -53,6 +54,7 @@
             <div><dt>Triangles</dt><dd id="triangles">—</dd></div>
           </dl>
         </div>
+        <p id="tile-stats" hidden></p>
         <p id="baseline-result" role="status" hidden></p>
         <button id="download-baseline" type="button" hidden>Download comparison JSON</button>
       </section>
