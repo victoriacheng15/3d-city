@@ -27,7 +27,7 @@
           </div>
           <div class="actions">
             <button id="reset-view" type="button" disabled>Reset view</button>
-            <button id="run-baseline" type="button" disabled>Run baseline</button>
+            <button id="run-baseline" type="button" disabled>Compare modes</button>
           </div>
         </div>
         <div class="lighting-controls">
@@ -35,6 +35,11 @@
           <input id="sun-time" type="range" min="300" max="1320" step="15" value="780" disabled />
           <output id="sun-time-label" for="sun-time">13:00</output>
           <label><input id="show-shadows" type="checkbox" checked disabled /> Shadows</label>
+          <label for="render-mode">Rendering</label>
+          <select id="render-mode" disabled>
+            <option value="individual">Individual buildings</option>
+            <option value="batched">Batched geometry</option>
+          </select>
         </div>
         <div class="viewport">
           <canvas id="city-scene" tabindex="0" aria-label="Interactive 3D map of a downtown Vancouver sample" aria-describedby="viewer-controls"></canvas>
@@ -49,7 +54,7 @@
           </dl>
         </div>
         <p id="baseline-result" role="status" hidden></p>
-        <button id="download-baseline" type="button" hidden>Download baseline JSON</button>
+        <button id="download-baseline" type="button" hidden>Download comparison JSON</button>
       </section>
       <footer>
         Contains information licensed under the

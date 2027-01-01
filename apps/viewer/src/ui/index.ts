@@ -6,6 +6,7 @@ export function getViewerElements() {
     sunTime: element("sun-time", HTMLInputElement),
     sunTimeLabel: element("sun-time-label", HTMLOutputElement),
     showShadows: element("show-shadows", HTMLInputElement),
+    renderMode: element("render-mode", HTMLSelectElement),
     reset: element("reset-view", HTMLButtonElement),
     baseline: element("run-baseline", HTMLButtonElement),
     download: element("download-baseline", HTMLButtonElement),

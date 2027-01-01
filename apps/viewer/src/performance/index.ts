@@ -17,7 +17,7 @@ export function downloadResult(result: object) {
   ));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "vancouver-orbit-baseline.json";
+  link.download = "vancouver-orbit-comparison.json";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
