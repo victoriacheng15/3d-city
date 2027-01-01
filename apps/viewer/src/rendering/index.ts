@@ -1,3 +1,5 @@
+import { createStreamingView } from "./streaming";
+import type { TileManifest } from "../tiles";
 import { mergeBuildings } from "./batching";
 import { sunlightDate, sunPosition } from "../lighting";
 import { orbitDurationMs, orbitPosition } from "../camera";
@@ -11,7 +13,8 @@ type ModeResult = ReturnType<typeof summarizeFrames> & {
   maxTriangles: number;
 };
 
-const assetUrl = new URL("./vancouver-downtown.glb", document.baseURI).href;
+const cityAssetUrl = new URL("./cities/vancouver/", document.baseURI);
+const assetUrl = new URL("downtown-sample.glb", cityAssetUrl).href;
 const numberFormat = new Intl.NumberFormat();
 
 function loadModule(specifier: string) {
@@ -76,7 +79,102 @@ export async function startViewer(ui: ViewerElements) {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const model = await new GLTFLoader().loadAsync(assetUrl).catch((error: unknown) => {
+  function resize() {
+    const width = Math.max(1, ui.canvas.clientWidth);
+    const height = Math.max(1, ui.canvas.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  }
+
+  resize();
+  const observer = new ResizeObserver(resize);
+  observer.observe(ui.canvas);
+  ui.reset.disabled = false;
+  ui.sunTime.disabled = false;
+  ui.showShadows.disabled = false;
+  ui.reset.addEventListener("click", () => {
+    controls.reset();
+    ui.sunTime.value = ui.sunTime.defaultValue;
+    ui.showShadows.checked = ui.showShadows.defaultChecked;
+    updateSunlight();
+  });
+
+  const loader = new GLTFLoader();
+  let frameCount = 0;
+  let windowStartedAt = performance.now();
+
+  function updateCounters(now: number) {
+    frameCount++;
+    if (now - windowStartedAt < 500) return;
+    const { calls, triangles } = renderer.info.render;
+    ui.fps.textContent = numberFormat.format(Math.round(1000 * frameCount / (now - windowStartedAt)));
+    ui.drawCalls.textContent = numberFormat.format(calls);
+    ui.triangles.textContent = numberFormat.format(triangles);
+    windowStartedAt = now;
+    frameCount = 0;
+  }
+
+  function showCoverage(coverage: TileManifest["coverage"]) {
+    ui.heightSummary.textContent =
+      `500 × 500 m · 2015 footprints · ${coverage.lidarDerived} LiDAR-derived heights · ${coverage.placeholders} ${coverage.placeholders === 1 ? "placeholder" : "placeholders"}`;
+  }
+
+  if (new URLSearchParams(location.search).get("mode") === "streaming") {
+    ui.streamingLink.href = location.pathname;
+    ui.streamingLink.textContent = "Compare rendering modes";
+    ui.baseline.hidden = true;
+    ui.renderMode.hidden = true;
+    ui.renderModeLabel.hidden = true;
+    ui.tileStats.hidden = false;
+
+    const baseUrl = new URL("tiles/", cityAssetUrl);
+    const response = await fetch(new URL("manifest.json", baseUrl));
+    if (!response.ok) throw new Error("Could not load the tile manifest.");
+    const manifest: TileManifest = await response.json();
+    const { tiles, streamer, coverage, budgetKiB } = createStreamingView(
+      (data) => loader.parseAsync(data, baseUrl.href), scene, manifest, baseUrl,
+    );
+    showCoverage(coverage);
+
+    const boxes = tiles.map((tile) => ({
+      tile,
+      bounds: new three.Box3(new three.Vector3(...tile.min), new three.Vector3(...tile.max)),
+    }));
+    const frustum = new three.Frustum();
+    const viewProjection = new three.Matrix4();
+    let lastUpdate = -Infinity;
+    windowStartedAt = performance.now();
+    renderer.setAnimationLoop((now: number) => {
+      controls.update();
+      if (now - lastUpdate >= 100) {
+        lastUpdate = now;
+        camera.updateMatrixWorld();
+        viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        frustum.setFromProjectionMatrix(viewProjection);
+        const priority = boxes
+          .filter(({ bounds }) => frustum.intersectsBox(bounds))
+          .sort((a, b) => a.bounds.distanceToPoint(controls.target) - b.bounds.distanceToPoint(controls.target))
+          .map(({ tile }) => tile);
+        streamer.update(priority);
+
+        const stats = streamer.stats;
+        const message = `Tiles visible ${stats.visible}/${stats.needed} · ${stats.resident} in memory · ~${Math.round(stats.geometryBytes / 1024)} / ${budgetKiB} KiB geometry`;
+        const status = stats.failed ? `${message} · Tile load failed` : message;
+        if (ui.tileStats.textContent !== status) ui.tileStats.textContent = status;
+        ui.status.hidden = stats.visible > 0 || stats.needed === 0;
+        ui.status.textContent = stats.failed ? "Some tiles could not load." : "Loading visible tiles…";
+      }
+      renderer.render(scene, camera);
+      updateCounters(now);
+    });
+    // Abort pending requests and release resident geometries when leaving this page.
+    window.addEventListener("pagehide", () => streamer.dispose());
+    return;
+  }
+
+  const model = await loader.loadAsync(assetUrl).catch((error: unknown) => {
     renderer.dispose();
     controls.dispose();
     ui.status.textContent = "Could not load the downtown Vancouver sample.";
@@ -99,34 +197,11 @@ export async function startViewer(ui: ViewerElements) {
     if (node.userData.heightSource === "lidar_derived") coverage.lidarDerived++;
     if (node.userData.heightSource === "estimated") coverage.placeholders++;
   });
-  ui.heightSummary.textContent =
-    `500 × 500 m · 2015 footprints · ${coverage.lidarDerived} LiDAR-derived heights · ${coverage.placeholders} ${coverage.placeholders === 1 ? "placeholder" : "placeholders"}`;
+  showCoverage(coverage);
 
-  function resize() {
-    const width = Math.max(1, ui.canvas.clientWidth);
-    const height = Math.max(1, ui.canvas.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-  }
-
-  resize();
-  const observer = new ResizeObserver(resize);
-  observer.observe(ui.canvas);
   renderer.render(scene, camera);
-
   const firstSceneMs = performance.now();
   ui.status.hidden = true;
-  ui.reset.disabled = false;
-  ui.sunTime.disabled = false;
-  ui.showShadows.disabled = false;
-  ui.reset.addEventListener("click", () => {
-    controls.reset();
-    ui.sunTime.value = ui.sunTime.defaultValue;
-    ui.showShadows.checked = ui.showShadows.defaultChecked;
-    updateSunlight();
-  });
 
   const batched = new three.Group();
   batched.visible = false;
@@ -200,8 +275,7 @@ export async function startViewer(ui: ViewerElements) {
     if (report) downloadResult(report);
   });
 
-  let frameCount = 0;
-  let windowStartedAt = performance.now();
+  windowStartedAt = performance.now();
   renderer.setAnimationLoop((now: number) => {
     if (run && (run.width !== ui.canvas.width || run.height !== ui.canvas.height)) {
       cancelRun("Comparison canceled because the viewport changed.");
@@ -268,14 +342,7 @@ export async function startViewer(ui: ViewerElements) {
       }
     }
 
-    frameCount++;
-    if (now - windowStartedAt >= 500) {
-      ui.fps.textContent = numberFormat.format(Math.round(1000 * frameCount / (now - windowStartedAt)));
-      ui.drawCalls.textContent = numberFormat.format(calls);
-      ui.triangles.textContent = numberFormat.format(triangles);
-      windowStartedAt = now;
-      frameCount = 0;
-    }
+    updateCounters(now);
   });
   // Prepare the optional batch after the original scene is visible.
   try {
