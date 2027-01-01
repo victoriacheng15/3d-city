@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 mod dataset;
 mod glb;
+mod lidar;
 mod projection;
 
 #[derive(Debug, PartialEq)]
@@ -27,6 +28,7 @@ pub struct BuildingMetadata {
 pub struct ProcessRequest<'a> {
     pub footprints: &'a Path,
     pub sample_metadata: &'a Path,
+    pub lidar_tiles: &'a [&'a Path],
     pub estimated_height_metres: Option<f64>,
     pub output_glb: &'a Path,
 }
@@ -120,7 +122,15 @@ mod tests {
         assert_eq!(document["nodes"][0]["extras"]["heightSource"], "estimated");
         assert_eq!(document["accessors"][0]["count"], 30);
         assert_eq!(document["accessors"][0]["max"][1], 12.0);
-        assert_eq!(read_u32(json_end), 30 * 12);
+        assert_eq!(
+            document["meshes"][0]["primitives"][0]["attributes"]["NORMAL"],
+            1
+        );
+        assert_eq!(
+            document["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"],
+            2
+        );
+        assert_eq!(read_u32(json_end), 30 * 36);
     }
 
     #[test]
@@ -131,6 +141,7 @@ mod tests {
         let request = ProcessRequest {
             footprints: &root.join("apps/viewer/public/synthetic-footprint.geojson"),
             sample_metadata: &root.join("data/metadata/vancouver-downtown.toml"),
+            lidar_tiles: &[],
             estimated_height_metres: None,
             output_glb: &output,
         };

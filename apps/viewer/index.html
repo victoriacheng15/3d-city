@@ -4,20 +4,51 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>3D City</title>
+    <link rel="stylesheet" href="/src/viewer.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+        }
+      }
+    </script>
   </head>
   <body>
-    <header>
+    <header class="page-header">
       <h1>3D City</h1>
     </header>
     <main>
       <section aria-labelledby="viewer-heading">
-        <h2 id="viewer-heading">City viewer</h2>
-        <p>Synthetic building footprint from the processor fixture.</p>
-        <figure>
-          <svg id="footprint-preview" viewBox="0 0 240 180" width="320" role="img" aria-label="Top-down view of the sample building"></svg>
-          <figcaption id="footprint-details" role="status">Loading sample…</figcaption>
-        </figure>
+        <div class="viewer-header">
+          <div>
+            <h2 id="viewer-heading">Downtown Vancouver sample</h2>
+            <p id="height-summary">500 × 500 m · 2015 building footprints</p>
+          </div>
+          <div class="actions">
+            <button id="reset-view" type="button" disabled>Reset view</button>
+            <button id="run-baseline" type="button" disabled>Run baseline</button>
+          </div>
+        </div>
+        <div class="viewport">
+          <canvas id="city-scene" tabindex="0" aria-label="Interactive 3D map of a downtown Vancouver sample" aria-describedby="viewer-controls"></canvas>
+          <p id="viewer-status" role="status">Loading buildings…</p>
+        </div>
+        <div class="viewer-footer">
+          <p id="viewer-controls">Drag to orbit · Right-drag to pan · Scroll to zoom</p>
+          <dl class="stats">
+            <div><dt>FPS</dt><dd id="fps">—</dd></div>
+            <div><dt>Draw calls</dt><dd id="draw-calls">—</dd></div>
+            <div><dt>Triangles</dt><dd id="triangles">—</dd></div>
+          </dl>
+        </div>
+        <p id="baseline-result" role="status" hidden></p>
+        <button id="download-baseline" type="button" hidden>Download baseline JSON</button>
       </section>
+      <footer>
+        Contains information licensed under the
+        <a href="https://opendata.vancouver.ca/pages/licence/">Open Government Licence – Vancouver</a>.
+      </footer>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
