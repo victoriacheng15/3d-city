@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "synthetic-1",
+      "properties": { "height_metres": 12 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-123.1208, 49.2846],
+          [-123.1206, 49.2846],
+          [-123.1206, 49.2848],
+          [-123.1208, 49.2848],
+          [-123.1208, 49.2846]
+        ]]
+      }
+    }
+  ]
+}

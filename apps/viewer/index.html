@@ -3,16 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vancouver 3D</title>
+    <title>3D City</title>
   </head>
   <body>
     <header>
-      <h1>Vancouver 3D</h1>
+      <h1>3D City</h1>
     </header>
     <main>
       <section aria-labelledby="viewer-heading">
         <h2 id="viewer-heading">City viewer</h2>
-        <p>The 3D city scene will appear here.</p>
+        <p>Synthetic building footprint from the processor fixture.</p>
+        <figure>
+          <svg id="footprint-preview" viewBox="0 0 240 180" width="320" role="img" aria-label="Top-down view of the sample building"></svg>
+          <figcaption id="footprint-details" role="status">Loading sample…</figcaption>
+        </figure>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
