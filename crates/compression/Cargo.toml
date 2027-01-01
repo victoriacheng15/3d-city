@@ -1,5 +1,5 @@
 [package]
-name = "vancouver-compression"
+name = "city-compression"
 version = "0.1.0"
 edition = "2021"
 publish = false
