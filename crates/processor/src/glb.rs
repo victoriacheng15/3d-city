@@ -4,6 +4,8 @@ use serde_json::json;
 
 use crate::{BuildingHeight, BuildingMetadata};
 
+const VERTEX_BYTES: u32 = 36;
+
 pub(super) fn write_glb(
     mut output: impl Write,
     buildings: &[(&BuildingMetadata, &[[f32; 3]])],
@@ -33,7 +35,7 @@ pub(super) fn write_glb(
         }
         let length = u32::try_from(positions.len())
             .ok()
-            .and_then(|length| length.checked_mul(12))
+            .and_then(|length| length.checked_mul(VERTEX_BYTES))
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "GLB buffer is too large")
             })?;
@@ -49,13 +51,24 @@ pub(super) fn write_glb(
             "heightMetres": height_metres,
             "groundElevationMetres": building.ground_elevation_metres
         }}));
-        meshes.push(json!({ "primitives": [{ "attributes": { "POSITION": index } }] }));
+        let position = accessors.len();
+        meshes.push(json!({ "primitives": [{
+            "attributes": { "POSITION": position, "NORMAL": position + 1, "COLOR_0": position + 2 },
+            "material": 0
+        }] }));
         accessors.push(json!({
             "bufferView": index, "componentType": 5126, "count": positions.len(),
             "type": "VEC3", "min": min, "max": max
         }));
+        for byte_offset in [12, 24] {
+            accessors.push(json!({
+                "bufferView": index, "byteOffset": byte_offset, "componentType": 5126,
+                "count": positions.len(), "type": "VEC3"
+            }));
+        }
         buffer_views.push(json!({
-            "buffer": 0, "byteOffset": binary_length, "byteLength": length, "target": 34962
+            "buffer": 0, "byteOffset": binary_length, "byteLength": length,
+            "byteStride": VERTEX_BYTES, "target": 34962
         }));
         binary_length = binary_length.checked_add(length).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "GLB buffer is too large")
@@ -67,6 +80,7 @@ pub(super) fn write_glb(
         "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
         "nodes": nodes,
         "meshes": meshes,
+        "materials": [{ "pbrMetallicRoughness": { "metallicFactor": 0, "roughnessFactor": 1 } }],
         "accessors": accessors,
         "bufferViews": buffer_views,
         "buffers": [{ "byteLength": binary_length }]
@@ -86,11 +100,37 @@ pub(super) fn write_glb(
     output.write_all(&json)?;
     output.write_all(&binary_length.to_le_bytes())?;
     output.write_all(b"BIN\0")?;
-    for value in buildings
-        .iter()
-        .flat_map(|(_, positions)| positions.iter().flatten())
-    {
-        output.write_all(&value.to_le_bytes())?;
+    for (_, positions) in buildings {
+        for triangle in positions.chunks_exact(3) {
+            let normal = triangle_normal(triangle)?;
+            let color: [f32; 3] = if normal[1] > 0.5 {
+                [0.56, 0.61, 0.63]
+            } else {
+                [0.22, 0.34, 0.42]
+            };
+            for vertex in triangle {
+                for value in vertex.iter().chain(&normal).chain(&color) {
+                    output.write_all(&value.to_le_bytes())?;
+                }
+            }
+        }
     }
     Ok(())
+}
+
+fn triangle_normal(triangle: &[[f32; 3]]) -> io::Result<[f32; 3]> {
+    let edge = |end: usize| {
+        [0, 1, 2].map(|axis| f64::from(triangle[end][axis]) - f64::from(triangle[0][axis]))
+    };
+    let [ax, ay, az] = edge(1);
+    let [bx, by, bz] = edge(2);
+    let normal = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    let length = normal.iter().map(|value| value * value).sum::<f64>().sqrt();
+    if length == 0.0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "degenerate GLB triangle",
+        ));
+    }
+    Ok(normal.map(|value| (value / length) as f32))
 }

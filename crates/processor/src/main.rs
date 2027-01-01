@@ -15,19 +15,42 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let (paths, estimated_height_metres) = match args.as_slice() {
-        [footprints, sample, output] => ([footprints, sample, output], None),
-        [footprints, sample, output, flag, height] if flag == "--estimate-height-metres" => (
-            [footprints, sample, output],
-            Some(height.to_str().ok_or("Height must be a number")?.parse()?),
-        ),
-        _ => return Err("Usage: city-processor <footprints.geojson> <sample.toml> <output.glb> [--estimate-height-metres <height>]".into()),
+    let [footprints, sample_metadata, output_glb, options @ ..] = args.as_slice() else {
+        return Err("Usage: city-processor <footprints.geojson> <sample.toml> <output.glb> [--estimate-height-metres <height>] [--lidar-las <tile.las>]...".into());
     };
-    let [footprints, sample_metadata, output_glb] = paths.map(Path::new);
+    let mut flags = options.chunks_exact(2);
+    let mut estimated_height_metres = None;
+    let mut lidar_tiles = Vec::new();
+    for pair in &mut flags {
+        match pair[0].to_str() {
+            Some("--estimate-height-metres") if estimated_height_metres.is_none() => {
+                estimated_height_metres =
+                    Some(pair[1].to_str().ok_or("Height must be a number")?.parse()?);
+            }
+            Some("--lidar-las") => {
+                let path = Path::new(&pair[1]);
+                if lidar_tiles.contains(&path) {
+                    return Err(format!("Duplicate LAS tile: {}", path.display()).into());
+                }
+                lidar_tiles.push(path);
+            }
+            _ => {
+                return Err(
+                    format!("Unknown or duplicate option: {}", pair[0].to_string_lossy()).into(),
+                )
+            }
+        }
+    }
+    if !flags.remainder().is_empty() {
+        return Err("Option is missing its value".into());
+    }
+    let [footprints, sample_metadata, output_glb] =
+        [footprints, sample_metadata, output_glb].map(Path::new);
     let result = process_dataset(&ProcessRequest {
         footprints,
         sample_metadata,
         estimated_height_metres,
+        lidar_tiles: &lidar_tiles,
         output_glb,
     })?;
     let estimates = result
@@ -35,12 +58,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .filter(|building| matches!(building.height, BuildingHeight::Estimated(_)))
         .count();
+    let derived = result
+        .buildings
+        .iter()
+        .filter(|building| matches!(building.height, BuildingHeight::LidarDerived(_)))
+        .count();
     for warning in &result.skipped {
         eprintln!("Skipped: {warning}");
     }
     println!(
-        "Exported {} buildings ({} estimated heights) to {}",
+        "Exported {} buildings ({} LiDAR-derived heights, {} placeholders) to {}",
         result.buildings.len(),
+        derived,
         estimates,
         result.glb.display()
     );

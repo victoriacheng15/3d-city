@@ -3,6 +3,7 @@ use std::fs;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::lidar::Lidar;
 use crate::projection::utm10;
 use crate::{glb, BuildingHeight, BuildingMetadata, ProcessError, ProcessOutput, ProcessRequest};
 
@@ -71,6 +72,7 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
 
     let origin = utm10(sample.center_wgs84_lon_lat);
     let extent = sample.half_extent_metres;
+    let lidar = Lidar::read(request.lidar_tiles, origin, extent)?;
     let mut buildings = Vec::new();
     let mut meshes = Vec::new();
     let mut skipped = Vec::new();
@@ -88,15 +90,8 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
                 continue;
             }
         };
-        let (height, height_metres) = match (
-            properties.height_metres.filter(|h| valid_height(*h)),
-            request.estimated_height_metres,
-        ) {
-            (Some(value), _) => (BuildingHeight::SourceProvided(value), Some(value)),
-            (None, Some(value)) => (BuildingHeight::Estimated(value), Some(value)),
-            _ => (BuildingHeight::Missing, None),
-        };
-        let mut mesh = Vec::new();
+        let mut projected_polygons = Vec::new();
+        let mut visible_polygons = Vec::new();
         for polygon in polygons {
             let Some(rings) = project_polygon(&polygon, origin) else {
                 skipped.push(format!("{id}: invalid polygon coordinates"));
@@ -106,18 +101,33 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
                 skipped.push(format!("{id}: empty polygon"));
                 continue;
             };
-            if (0..2).any(|axis| {
+            if !(0..2).any(|axis| {
                 exterior.iter().all(|point| point[axis] <= -extent)
                     || exterior.iter().all(|point| point[axis] >= extent)
             }) {
-                continue;
+                visible_polygons.push(projected_polygons.len());
             }
-            let Some(height) = height_metres else {
+            projected_polygons.push(rings);
+        }
+        if visible_polygons.is_empty() {
+            continue;
+        }
+        let (ground_elevation_metres, height, height_metres) =
+            if let Some(value) = properties.height_metres.filter(|h| valid_height(*h)) {
+                (None, BuildingHeight::SourceProvided(value), value)
+            } else if let Some((ground, value)) = lidar.estimate(&projected_polygons) {
+                (Some(ground), BuildingHeight::LidarDerived(value), value)
+            } else if let Some(value) = request.estimated_height_metres {
+                (None, BuildingHeight::Estimated(value), value)
+            } else {
                 skipped.push(format!("{id}: missing building height"));
-                break;
+                continue;
             };
+        let mut mesh = Vec::new();
+        for index in visible_polygons {
+            let rings = &projected_polygons[index];
             if let Some(positions) =
-                city_geometry::clip_and_extrude(&rings, extent, 0.0, height as f32)
+                city_geometry::clip_and_extrude(rings, extent, 0.0, height_metres as f32)
             {
                 mesh.extend(positions);
             } else {
@@ -127,7 +137,7 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
         if !mesh.is_empty() {
             buildings.push(BuildingMetadata {
                 id,
-                ground_elevation_metres: None,
+                ground_elevation_metres,
                 height,
             });
             meshes.push(mesh);
