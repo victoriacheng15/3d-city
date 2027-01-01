@@ -1,5 +1,5 @@
 [package]
-name = "vancouver-geometry"
+name = "city-geometry"
 version = "0.1.0"
 edition = "2021"
 publish = false

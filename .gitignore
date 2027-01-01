@@ -182,3 +182,11 @@ doc_build/
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Local source data and generated assets
+/data/raw/*
+/data/intermediate/*
+/data/processed/*
+!/data/raw/.gitkeep
+!/data/intermediate/.gitkeep
+!/data/processed/.gitkeep

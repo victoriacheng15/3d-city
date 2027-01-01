@@ -1,5 +1,5 @@
 [package]
-name = "vancouver-tiler"
+name = "city-tiler"
 version = "0.1.0"
 edition = "2021"
 publish = false
