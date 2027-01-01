@@ -1,3 +1,4 @@
+import { sunlightDate, sunPosition } from "../lighting";
 import { orbitDurationMs, orbitPosition } from "../camera";
 import { downloadResult, summarizeFrames } from "../performance";
 import type { getViewerElements } from "../ui";
@@ -32,16 +33,41 @@ export async function startViewer(ui: ViewerElements) {
   controls.update();
   controls.saveState();
 
-  scene.add(new three.HemisphereLight("#f5faff", "#869aa7", 2.2));
-  const sun = new three.DirectionalLight("#fff3df", 2.5);
-  sun.position.set(-180, 320, 200);
-  scene.add(sun);
+  renderer.shadowMap.enabled = true;
+  const sky = new three.HemisphereLight("#f5faff", "#869aa7");
+  const sun = new three.DirectionalLight("#fff3df");
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, {
+    left: -420, right: 420, top: 420, bottom: -420, near: 1, far: 1400,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.3;
+  sun.shadow.bias = -0.0002;
+  scene.add(sky, sun);
+
+  function updateSunlight() {
+    const minutes = ui.sunTime.valueAsNumber;
+    const { direction, elevationDegrees } = sunPosition(minutes);
+    const aboveHorizon = elevationDegrees > 0;
+    const daylight = Math.min(1, Math.max(0, elevationDegrees / 12));
+    sun.position.set(...direction).multiplyScalar(750);
+    sun.intensity = 2.5 * daylight;
+    sun.castShadow = aboveHorizon && ui.showShadows.checked;
+    sky.intensity = .45 + 1.2 * daylight;
+    ui.sunTimeLabel.value = [Math.floor(minutes / 60), minutes % 60]
+      .map((value) => String(value).padStart(2, "0")).join(":");
+  }
+
+  updateSunlight();
+  ui.sunTime.addEventListener("input", updateSunlight);
+  ui.showShadows.addEventListener("change", updateSunlight);
   const ground = new three.Mesh(
     new three.PlaneGeometry(500, 500),
     new three.MeshStandardMaterial({ color: "#a8bbc2", roughness: 1 }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -.05;
+  ground.receiveShadow = true;
   scene.add(ground);
 
   let buildings;
@@ -56,7 +82,16 @@ export async function startViewer(ui: ViewerElements) {
   }
   scene.add(buildings);
   const coverage = { lidarDerived: 0, placeholders: 0 };
-  buildings.traverse((node: { userData: { heightSource?: string } }) => {
+  buildings.traverse((node: {
+    isMesh?: boolean;
+    castShadow: boolean;
+    receiveShadow: boolean;
+    userData: { heightSource?: string };
+  }) => {
+    if (node.isMesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
     if (node.userData.heightSource === "lidar_derived") coverage.lidarDerived++;
     if (node.userData.heightSource === "estimated") coverage.placeholders++;
   });
@@ -81,7 +116,14 @@ export async function startViewer(ui: ViewerElements) {
   ui.status.hidden = true;
   ui.reset.disabled = false;
   ui.baseline.disabled = false;
-  ui.reset.addEventListener("click", () => controls.reset());
+  ui.sunTime.disabled = false;
+  ui.showShadows.disabled = false;
+  ui.reset.addEventListener("click", () => {
+    controls.reset();
+    ui.sunTime.value = ui.sunTime.defaultValue;
+    ui.showShadows.checked = ui.showShadows.defaultChecked;
+    updateSunlight();
+  });
 
   let report: object | undefined;
   let run: {
@@ -99,6 +141,8 @@ export async function startViewer(ui: ViewerElements) {
     controls.enabled = true;
     ui.reset.disabled = false;
     ui.baseline.disabled = false;
+    ui.sunTime.disabled = false;
+    ui.showShadows.disabled = false;
   }
 
   function cancelRun(message: string) {
@@ -118,6 +162,8 @@ export async function startViewer(ui: ViewerElements) {
     ui.result.textContent = "Measuring one 12-second orbit…";
     ui.reset.disabled = true;
     ui.baseline.disabled = true;
+    ui.sunTime.disabled = true;
+    ui.showShadows.disabled = true;
     controls.reset();
     controls.enabled = false;
     run = {
@@ -161,6 +207,12 @@ export async function startViewer(ui: ViewerElements) {
         report = {
           scenario: "vancouver-orbit-v1",
           heightCoverage: coverage,
+          lighting: {
+            date: sunlightDate,
+            timezone: "America/Vancouver",
+            localMinutes: ui.sunTime.valueAsNumber,
+            shadows: sun.castShadow,
+          },
           date: new Date().toISOString(),
           browser: navigator.userAgent,
           cssViewport: [ui.canvas.clientWidth, ui.canvas.clientHeight],
