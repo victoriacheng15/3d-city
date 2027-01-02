@@ -4,7 +4,7 @@ VIEWER_DIR := apps/viewer
 CITY ?= vancouver
 DATA_ARGS = "$(CITY)" $(if $(FOOTPRINTS),--footprints "$(FOOTPRINTS)") $(if $(filter 1,$(DRY_RUN)),--dry-run)
 
-.PHONY: help install dev build preview coverage process test fmt
+.PHONY: help install dev build preview map-assets process test coverage fmt
 
 ##@ General
 help: ## List available commands
@@ -28,7 +28,7 @@ build: ## Type-check and build the viewer
 preview: build ## Build and preview the production viewer
 	cd $(VIEWER_DIR) && npm exec -- vite preview
 
-coverage: ## Prepare map assets for CITY (DRY_RUN=1 to check)
+map-assets: ## Prepare map assets for CITY (DRY_RUN=1 to check)
 	$(if $(filter 1,$(DRY_RUN)),,cargo build --release -p city-processor)
 	python3 -B scripts/prepare-coverage.py $(DATA_ARGS)
 
@@ -40,6 +40,9 @@ process: ## Process downloaded LiDAR ZIPs for CITY (DRY_RUN=1 to check)
 ##@ Rust workspace
 test: ## Run Rust workspace tests
 	cargo test --workspace
+
+coverage: ## Report Rust workspace test coverage (requires cargo-llvm-cov)
+	cargo llvm-cov --workspace
 
 fmt: ## Check Rust formatting
 	cargo fmt --all -- --check

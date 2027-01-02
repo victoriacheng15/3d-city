@@ -14,7 +14,7 @@ I built the data processor in Rust, the viewer in TypeScript and Three.js, and t
 
 ## Roadmap
 
-- [ ] Show green spaces.
+- [x] Show green spaces (January 1, 2027).
 - [ ] Add roads and bridges.
 - [ ] Add water and shoreline outlines.
 - [ ] Extend LiDAR-based building heights across Vancouver.
@@ -66,7 +66,7 @@ To process another Vancouver batch, install Rust and Python 3.11 or newer and pl
 ```sh
 make process CITY=vancouver DRY_RUN=1
 make process CITY=vancouver
-make coverage CITY=vancouver
+make map-assets CITY=vancouver
 ```
 
 ## Map Data

@@ -47,6 +47,34 @@ export async function startViewer(ui: ViewerElements) {
   const renderer = new three.WebGLRenderer({ canvas: ui.canvas, antialias: true });
   const scene = new three.Scene();
   scene.background = new three.Color("#dfeaf0");
+
+  void fetch(new URL("green-spaces.json", cityUrl)).then(async (response) => {
+    if (!isManifest(response)) return;
+    const areas: [number, number][][][] = await response.json();
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (const area of areas) {
+      const [outline, ...holes] = area.map((ring) => ring.map(([x, z]) => new three.Vector2(x, z)));
+      const triangles: number[][] = three.ShapeUtils.triangulateShape(outline, holes);
+      const offset = positions.length / 3;
+      for (const point of [outline, ...holes].flat()) positions.push(point.x, 0, point.y);
+      for (const triangle of triangles) {
+        for (const index of triangle) indices.push(offset + index);
+      }
+    }
+    const geometry = new three.BufferGeometry();
+    geometry.setAttribute("position", new three.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    const material = new three.MeshBasicMaterial({
+      color: "#a3c69b",
+      side: three.DoubleSide,
+      depthWrite: false,
+    });
+    const greenSpaces = new three.Mesh(geometry, material);
+    greenSpaces.renderOrder = -1;
+    scene.add(greenSpaces);
+  }).catch((error) => console.error("Could not load green spaces.", error));
+
   const camera = new three.PerspectiveCamera(44, 1, 2, 90000);
   const controls = new OrbitControls(camera, ui.canvas);
   controls.minDistance = 55;

@@ -1,7 +1,9 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use city_processor::{export_footprints, process_dataset, BuildingHeight, ProcessRequest};
+use city_processor::{
+    export_areas, export_footprints, process_dataset, BuildingHeight, ProcessError, ProcessRequest,
+};
 
 fn main() -> ExitCode {
     match run() {
@@ -15,10 +17,16 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if let [mode, footprints, output, east, north] = args.as_slice() {
-        if mode == "footprints" {
-            export_footprints(
-                Path::new(footprints),
+    if let [mode, input, output, east, north] = args.as_slice() {
+        let export: Option<fn(&Path, &Path, [f64; 2]) -> Result<(), ProcessError>> =
+            match mode.to_str() {
+                Some("footprints") => Some(export_footprints),
+                Some("areas") => Some(export_areas),
+                _ => None,
+            };
+        if let Some(export) = export {
+            export(
+                Path::new(input),
                 Path::new(output),
                 [
                     east.to_str().ok_or("Invalid easting")?.parse()?,
