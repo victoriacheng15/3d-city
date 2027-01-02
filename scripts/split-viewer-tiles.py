@@ -1,4 +1,4 @@
-"""Split the city processor's downtown GLB into viewer tiles without cutting buildings."""
+"""Split a city processor GLB into viewer tiles without cutting buildings."""
 
 import argparse
 from collections import defaultdict
@@ -6,6 +6,8 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import struct
+
+from city_inputs import ROOT, city_name
 
 
 def read_glb(path):
@@ -31,7 +33,7 @@ def write_glb(path, model, payload):
     )
 
 
-def build_tiles(source, destination):
+def build_tiles(source, destination, dry_run=False):
     model, binary = read_glb(source)
     cells = defaultdict(list)
     coverage = {"lidarDerived": 0, "placeholders": 0}
@@ -47,6 +49,10 @@ def build_tiles(source, destination):
         source_type = node["extras"]["heightSource"]
         coverage["lidarDerived"] += source_type == "lidar_derived"
         coverage["placeholders"] += source_type == "estimated"
+
+    if dry_run:
+        print(f"Dry run: would split {len(model['nodes'])} buildings from {source} into {len(cells)} tiles in {destination}")
+        return
 
     destination.mkdir(parents=True, exist_ok=True)
     entries = []
@@ -91,7 +97,7 @@ def build_tiles(source, destination):
         tile["scene"] = 0
         tile["scenes"] = [{"nodes": list(range(len(tile["nodes"])))}]
         tile["buffers"] = [{"byteLength": len(payload)}]
-        name = f"vancouver-{column}-{row}"
+        name = f"{column}-{row}"
         filename = f"{column}-{row}.glb"
         write_glb(destination / filename, tile, payload)
         entries.append({
@@ -107,14 +113,18 @@ def build_tiles(source, destination):
 
 
 if __name__ == "__main__":
-    city_dir = Path(__file__).resolve().parents[1] / "apps" / "viewer" / "public" / "cities" / "vancouver"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", nargs="?", type=Path, help="defaults to the only GLB in public/cities/vancouver")
-    parser.add_argument("destination", nargs="?", type=Path, default=city_dir / "tiles",
-                        help="defaults to apps/viewer/public/cities/vancouver/tiles")
+    parser.add_argument("source", nargs="?", type=Path, help="input GLB path")
+    parser.add_argument("destination", nargs="?", type=Path, help="output tiles directory")
+    parser.add_argument("--city", type=city_name, help="use this city's public GLB and local sample tiles directory by default")
+    parser.add_argument("--dry-run", action="store_true", help="inspect the GLB and report the output without writing tiles")
     args = parser.parse_args()
     source = args.source
+    destination = args.destination
+    if args.city is None and (source is None or destination is None):
+        parser.error("Pass both source and destination, or specify --city for default paths.")
     if source is None:
+        city_dir = ROOT / "apps" / "viewer" / "public" / "cities" / args.city
         candidates = sorted(path for path in city_dir.glob("*.glb") if path.is_file())
         if not candidates:
             parser.error(f"No GLB found in {city_dir}")
@@ -122,4 +132,6 @@ if __name__ == "__main__":
             names = ", ".join(path.name for path in candidates)
             parser.error(f"Multiple GLBs found in {city_dir}: {names}. Pass a source path.")
         source = candidates[0]
-    build_tiles(source, args.destination)
+    if destination is None:
+        destination = ROOT / "data" / "processed" / f"{args.city}-sample-tiles"
+    build_tiles(source, destination, args.dry_run)

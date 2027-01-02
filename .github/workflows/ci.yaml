@@ -34,7 +34,6 @@ jobs:
               - 'Cargo.lock'
               - 'crates/**'
               - 'data/metadata/**'
-              - 'apps/viewer/public/synthetic-footprint.geojson'
               - 'Makefile'
               - '.github/workflows/ci.yaml'
 

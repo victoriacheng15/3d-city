@@ -15,53 +15,60 @@
     </script>
   </head>
   <body>
-    <header class="page-header">
-      <h1>3D City</h1>
-    </header>
     <main>
-      <section aria-labelledby="viewer-heading">
-        <div class="viewer-header">
-          <div>
-            <h2 id="viewer-heading">Downtown Vancouver sample</h2>
-            <p id="height-summary">500 × 500 m · 2015 building footprints</p>
-          </div>
-          <div class="actions">
-            <a id="streaming-link" href="?mode=streaming">Stream tiles</a>
+      <section class="viewer" aria-labelledby="viewer-heading">
+        <header class="viewer-header">
+          <hgroup class="viewer-title">
+            <p class="viewer-brand">3D City</p>
+            <h1 id="viewer-heading">Vancouver</h1>
+            <p id="height-summary"></p>
+          </hgroup>
+          <fieldset class="viewer-actions" aria-label="Map controls">
+            <label for="sun-time">Sunlight <span>June 21 · PCT</span></label>
+            <input id="sun-time" type="range" min="300" max="1320" step="15" value="780" disabled />
+            <output id="sun-time-label" for="sun-time">13:00</output>
             <button id="reset-view" type="button" disabled>Reset view</button>
-            <button id="run-baseline" type="button" disabled>Compare modes</button>
-          </div>
-        </div>
-        <div class="lighting-controls">
-          <label for="sun-time">Sunlight <span>(June 21, PCT)</span></label>
-          <input id="sun-time" type="range" min="300" max="1320" step="15" value="780" disabled />
-          <output id="sun-time-label" for="sun-time">13:00</output>
-          <label><input id="show-shadows" type="checkbox" checked disabled /> Shadows</label>
-          <label id="render-mode-label" for="render-mode">Rendering</label>
-          <select id="render-mode" disabled>
-            <option value="individual">Individual buildings</option>
-            <option value="batched">Batched geometry</option>
-          </select>
-        </div>
-        <div class="viewport">
-          <canvas id="city-scene" tabindex="0" aria-label="Interactive 3D map of a downtown Vancouver sample" aria-describedby="viewer-controls"></canvas>
-          <p id="viewer-status" role="status">Loading buildings…</p>
-        </div>
-        <div class="viewer-footer">
-          <p id="viewer-controls">Drag to orbit · Right-drag to pan · Scroll to zoom</p>
+          </fieldset>
+          <aside class="viewer-notes" aria-label="Map status and navigation">
+            <p id="tile-stats" hidden></p>
+            <p id="viewer-controls">Drag to orbit · Right-drag to pan · Scroll to zoom</p>
+          </aside>
           <dl class="stats">
             <div><dt>FPS</dt><dd id="fps">—</dd></div>
             <div><dt>Draw calls</dt><dd id="draw-calls">—</dd></div>
             <div><dt>Triangles</dt><dd id="triangles">—</dd></div>
           </dl>
-        </div>
-        <p id="tile-stats" hidden></p>
-        <p id="baseline-result" role="status" hidden></p>
-        <button id="download-baseline" type="button" hidden>Download comparison JSON</button>
+        </header>
+        <figure class="viewport">
+          <canvas id="city-scene" tabindex="0" aria-label="Interactive map of Vancouver building outlines and 3D buildings" aria-describedby="viewer-controls"></canvas>
+          <span id="compass" role="img" aria-label="Map compass showing north">
+            <span class="compass-dial" aria-hidden="true">
+              <span class="compass-north">N</span>
+              <span class="compass-needle"></span>
+            </span>
+          </span>
+          <p id="viewer-status" role="status">Loading buildings…</p>
+        </figure>
+        <footer class="viewer-footer">
+          <p class="viewer-credit-line">
+            <span>© <span id="copyright-year"></span> Victoria Cheng</span>
+            <a href="https://github.com/victoriacheng15/3d-city" target="_blank" rel="noopener noreferrer" aria-label="3D City on GitHub (opens in a new tab)">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.95-2.7-.95-.37-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.81.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.67.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.87.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.12 0 0 .67-.22 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.43 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.08-1.88 3.75-3.67 3.95.29.25.55.74.55 1.49v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/>
+              </svg>
+            </a>
+            <a href="https://www.linkedin.com/in/victoriacheng15/" target="_blank" rel="noopener noreferrer" aria-label="Victoria Cheng on LinkedIn (opens in a new tab)">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path fill="currentColor" d="M0 1.15C0 .51.53 0 1.18 0h13.64C15.47 0 16 .51 16 1.15v13.7c0 .64-.53 1.15-1.18 1.15H1.18C.53 16 0 15.49 0 14.85zM4.94 13.4V6.18H2.54v7.22zM3.74 5.19c.84 0 1.36-.56 1.36-1.25-.02-.7-.52-1.25-1.34-1.25-.83 0-1.37.54-1.37 1.25 0 .69.52 1.25 1.33 1.25zm4.91 8.21V9.37c0-.22.02-.43.08-.59.18-.43.57-.88 1.23-.88.87 0 1.22.66 1.22 1.63v3.87h2.4V9.25c0-2.22-1.19-3.25-2.78-3.25-1.28 0-1.85.71-2.15 1.2V6.18h-2.4c.03.67 0 7.22 0 7.22z"/>
+              </svg>
+            </a>
+          </p>
+          <p class="attribution">
+            Contains information licensed under the
+            <a href="https://opendata.vancouver.ca/pages/licence/" target="_blank" rel="noopener noreferrer">Open Government Licence – Vancouver</a>.
+          </p>
+        </footer>
       </section>
-      <footer>
-        Contains information licensed under the
-        <a href="https://opendata.vancouver.ca/pages/licence/">Open Government Licence – Vancouver</a>.
-      </footer>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

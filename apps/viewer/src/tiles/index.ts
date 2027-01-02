@@ -4,6 +4,7 @@ export interface TileSpec {
   min: [number, number, number];
   max: [number, number, number];
   geometryBytes: number;
+  offset?: [number, number, number];
 }
 
 export interface TileManifest {
@@ -22,6 +23,7 @@ const maxCachedTiles = 1;
 
 export function createTileStreamer(
   load: (tile: TileSpec, signal: AbortSignal) => Promise<LoadedTile>,
+  budgetBytes = tileBudgetBytes,
 ) {
   const resident = new Map<TileSpec, LoadedTile>();
   const pending = new Map<TileSpec, AbortController>();
@@ -57,7 +59,7 @@ export function createTileStreamer(
 
   return {
     update(priority: readonly TileSpec[]) {
-      let room = tileBudgetBytes;
+      let room = budgetBytes;
       visible = new Set(priority.filter((tile) => {
         if (bytes(tile) > room) return false;
         room -= bytes(tile);
@@ -91,7 +93,7 @@ export function createTileStreamer(
         if (resident.has(tile) || pending.has(tile)) continue;
         const failure = failures.get(tile);
         if (failure && (failure.attempts >= 2 || failure.retryAt > performance.now())) continue;
-        if (allocated + bytes(tile) > tileBudgetBytes) continue;
+        if (allocated + bytes(tile) > budgetBytes) continue;
         start(tile);
         allocated += bytes(tile);
       }

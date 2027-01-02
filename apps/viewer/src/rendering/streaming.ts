@@ -11,6 +11,7 @@ interface TileNode {
 
 interface TileScene {
   visible: boolean;
+  position: { set(x: number, y: number, z: number): void };
   traverse(visitor: (node: TileNode) => void): void;
 }
 
@@ -20,6 +21,7 @@ export function createStreamingView(
   root: { add(scene: TileScene): void; remove(scene: TileScene): void },
   manifest: TileManifest,
   baseUrl: URL,
+  budgetBytes = tileBudgetBytes,
 ) {
   const streamer = createTileStreamer(async (tile: TileSpec, signal) => {
     const response = await fetch(new URL(tile.file, baseUrl), { signal });
@@ -27,6 +29,7 @@ export function createStreamingView(
     const data = await response.arrayBuffer();
     signal.throwIfAborted();
     const { scene } = await loadModel(data);
+    if (tile.offset) scene.position.set(...tile.offset);
     scene.visible = false;
 
     const geometries = new Set<TileNode["geometry"]>();
@@ -48,12 +51,11 @@ export function createStreamingView(
         for (const material of materials) material.dispose();
       },
     };
-  });
+  }, budgetBytes);
 
   return {
     tiles: manifest.tiles,
-    coverage: manifest.coverage,
-    budgetKiB: Math.round(tileBudgetBytes / 1024),
+    budgetKiB: Math.round(budgetBytes / 1024),
     streamer,
   };
 }

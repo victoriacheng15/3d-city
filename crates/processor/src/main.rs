@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use city_processor::{process_dataset, BuildingHeight, ProcessRequest};
+use city_processor::{export_footprints, process_dataset, BuildingHeight, ProcessRequest};
 
 fn main() -> ExitCode {
     match run() {
@@ -15,6 +15,19 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [mode, footprints, output, east, north] = args.as_slice() {
+        if mode == "footprints" {
+            export_footprints(
+                Path::new(footprints),
+                Path::new(output),
+                [
+                    east.to_str().ok_or("Invalid easting")?.parse()?,
+                    north.to_str().ok_or("Invalid northing")?.parse()?,
+                ],
+            )?;
+            return Ok(());
+        }
+    }
     let [footprints, sample_metadata, output_glb, options @ ..] = args.as_slice() else {
         return Err("Usage: city-processor <footprints.geojson> <sample.toml> <output.glb> [--estimate-height-metres <height>] [--lidar-las <tile.las>]...".into());
     };
