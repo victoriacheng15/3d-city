@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::lidar::Lidar;
 use crate::projection::utm10;
@@ -10,7 +12,8 @@ use crate::{glb, BuildingHeight, BuildingMetadata, ProcessError, ProcessOutput, 
 #[derive(Deserialize)]
 struct Sample {
     sample_crs: String,
-    center_wgs84_lon_lat: [f64; 2],
+    center_wgs84_lon_lat: Option<[f64; 2]>,
+    center_utm_metres: Option<[f64; 2]>,
     half_extent_metres: f64,
 }
 
@@ -48,10 +51,24 @@ enum Geometry {
 pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, ProcessError> {
     let sample: Sample = toml::from_str(&fs::read_to_string(request.sample_metadata)?)
         .map_err(|error| ProcessError::InvalidInput(format!("Invalid sample metadata: {error}")))?;
-    let [longitude, latitude] = sample.center_wgs84_lon_lat;
+    let origin = match (sample.center_wgs84_lon_lat, sample.center_utm_metres) {
+        (Some([lon, lat]), None)
+            if (-126.0..=-120.0).contains(&lon) && (0.0..=84.0).contains(&lat) =>
+        {
+            utm10([lon, lat])
+        }
+        (None, Some([east, north]))
+            if (100_000.0..=900_000.0).contains(&east) && (0.0..=10_000_000.0).contains(&north) =>
+        {
+            [east, north]
+        }
+        _ => {
+            return Err(ProcessError::InvalidInput(
+                "Invalid zone 10 sample center".into(),
+            ))
+        }
+    };
     if sample.sample_crs != "EPSG:26910"
-        || !(-126.0..=-120.0).contains(&longitude)
-        || !(0.0..=84.0).contains(&latitude)
         || !valid_height(sample.half_extent_metres)
         || request
             .estimated_height_metres
@@ -61,16 +78,9 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
             "Invalid zone 10 sample or estimated height".into(),
         ));
     }
-    let data = fs::read(request.footprints)?;
-    let collection: FeatureCollection = serde_json::from_slice(&data)
-        .map_err(|error| ProcessError::InvalidInput(format!("Invalid GeoJSON: {error}")))?;
-    if collection.kind != "FeatureCollection" {
-        return Err(ProcessError::InvalidInput(
-            "Expected a GeoJSON FeatureCollection".into(),
-        ));
-    }
+    let collection = read_footprints(request.footprints)?;
 
-    let origin = utm10(sample.center_wgs84_lon_lat);
+    let whole_buildings = sample.center_utm_metres.is_some();
     let extent = sample.half_extent_metres;
     let lidar = Lidar::read(request.lidar_tiles, origin, extent)?;
     let mut buildings = Vec::new();
@@ -109,6 +119,30 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
             }
             projected_polygons.push(rings);
         }
+        let mut mesh_extent = extent;
+        if whole_buildings && !projected_polygons.is_empty() {
+            let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+            for point in projected_polygons.iter().flatten().flatten() {
+                for axis in 0..2 {
+                    min[axis] = min[axis].min(point[axis]);
+                    max[axis] = max[axis].max(point[axis]);
+                }
+            }
+            let center = [0, 1].map(|axis| (min[axis] + max[axis]) / 2.0);
+            if center
+                .iter()
+                .any(|value| !(-extent..extent).contains(value))
+            {
+                continue;
+            }
+            visible_polygons = (0..projected_polygons.len()).collect();
+            mesh_extent = min
+                .into_iter()
+                .chain(max)
+                .map(f64::abs)
+                .fold(extent, f64::max)
+                + 1.0;
+        }
         if visible_polygons.is_empty() {
             continue;
         }
@@ -127,7 +161,7 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
         for index in visible_polygons {
             let rings = &projected_polygons[index];
             if let Some(positions) =
-                city_geometry::clip_and_extrude(rings, extent, 0.0, height_metres as f32)
+                city_geometry::clip_and_extrude(rings, mesh_extent, 0.0, height_metres as f32)
             {
                 mesh.extend(positions);
             } else {
@@ -161,6 +195,99 @@ pub fn process_dataset(request: &ProcessRequest<'_>) -> Result<ProcessOutput, Pr
         skipped,
         buildings,
     })
+}
+
+fn read_footprints(path: &Path) -> Result<FeatureCollection, ProcessError> {
+    let collection: FeatureCollection = serde_json::from_slice(&fs::read(path)?)
+        .map_err(|error| ProcessError::InvalidInput(format!("Invalid GeoJSON: {error}")))?;
+    if collection.kind != "FeatureCollection" {
+        return Err(ProcessError::InvalidInput(
+            "Expected a GeoJSON FeatureCollection".into(),
+        ));
+    }
+    Ok(collection)
+}
+
+/// Export footprint edges in half-metre increments, grouped in 1 km chunks.
+pub fn export_footprints(
+    footprints: &Path,
+    output: &Path,
+    origin: [f64; 2],
+) -> Result<(), ProcessError> {
+    let collection = read_footprints(footprints)?;
+    let mut chunks = BTreeMap::<[i32; 2], Vec<[i16; 2]>>::new();
+    let mut buildings = 0;
+    for feature in collection.features {
+        let polygons = match feature.geometry {
+            Some(Geometry::Polygon(polygon)) => vec![polygon],
+            Some(Geometry::MultiPolygon(polygons)) => polygons,
+            _ => continue,
+        };
+        let mut exported = false;
+        for rings in polygons
+            .iter()
+            .filter_map(|polygon| project_polygon(polygon, origin))
+        {
+            let Some(anchor) = rings.first().and_then(|ring| ring.first()) else {
+                continue;
+            };
+            let cell = anchor.map(|value| (value / 1000.).floor() as i32);
+            for ring in rings {
+                let points: Vec<_> = ring
+                    .iter()
+                    .map(|point| point.map(|value| (value * 2.).round()))
+                    .collect();
+                if points
+                    .iter()
+                    .flatten()
+                    .any(|&value| value < f64::from(i16::MIN) || value > f64::from(i16::MAX))
+                {
+                    return Err(ProcessError::InvalidInput(
+                        "Footprint outside the flat map coordinate range".into(),
+                    ));
+                }
+                for (&a, &b) in points.iter().zip(points.iter().cycle().skip(1)) {
+                    if a != b {
+                        chunks
+                            .entry(cell)
+                            .or_default()
+                            .extend([a, b].map(|p| p.map(|n| n as i16)));
+                        exported = true;
+                    }
+                }
+            }
+        }
+        buildings += usize::from(exported);
+    }
+    fs::create_dir_all(output)?;
+    let mut tiles = Vec::new();
+    for ([x, z], positions) in chunks {
+        let id = format!("{x}_{z}");
+        let file = format!("{id}.bin");
+        let min = [0, 1].map(|axis| positions.iter().map(|p| p[axis]).min().unwrap());
+        let max = [0, 1].map(|axis| positions.iter().map(|p| p[axis]).max().unwrap());
+        let bytes: Vec<_> = positions
+            .iter()
+            .flatten()
+            .flat_map(|n| n.to_le_bytes())
+            .collect();
+        fs::write(output.join(&file), bytes)?;
+        tiles.push(json!({
+            "id": id, "file": file,
+            "min": [f64::from(min[0]) / 2., 0., f64::from(min[1]) / 2.],
+            "max": [f64::from(max[0]) / 2., 0., f64::from(max[1]) / 2.],
+            "geometryBytes": positions.len() * 12,
+        }));
+    }
+    fs::write(
+        output.join("manifest.json"),
+        json!({ "buildings": buildings, "tiles": tiles }).to_string(),
+    )?;
+    println!(
+        "Exported {buildings} flat footprints in {} chunks",
+        tiles.len()
+    );
+    Ok(())
 }
 
 fn project_polygon(polygon: &Polygon, origin: [f64; 2]) -> Option<Vec<Vec<[f64; 2]>>> {

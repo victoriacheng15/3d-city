@@ -1,7 +1,6 @@
-// Approximate solar position for the downtown sample on June 21.
+// Approximate solar position for Vancouver on June 21.
 // NOAA General Solar Position Calculations:
 // https://gml.noaa.gov/grad/solcalc/solareqns.PDF
-export const sunlightDate = "2026-06-21";
 const longitude = -123.1207;
 const degrees = Math.PI / 180;
 const latitude = 49.2847 * degrees;

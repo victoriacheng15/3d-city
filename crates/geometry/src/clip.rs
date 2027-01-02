@@ -96,7 +96,21 @@ pub fn clip_and_extrude(
             }
         }
     }
-    Some(mesh)
+    // Vertices that differ in projected f64 coordinates can coincide after
+    // rounding to the f32 positions stored in the GLB.
+    let mut write = 0;
+    for read in (0..mesh.len()).step_by(3) {
+        let [a, b, c] = [mesh[read], mesh[read + 1], mesh[read + 2]];
+        let delta = |p: [f32; 3]| [0, 1, 2].map(|axis| f64::from(p[axis]) - f64::from(a[axis]));
+        let [ax, ay, az] = delta(b);
+        let [bx, by, bz] = delta(c);
+        if [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx] != [0.0; 3] {
+            mesh[write..write + 3].copy_from_slice(&[a, b, c]);
+            write += 3;
+        }
+    }
+    mesh.truncate(write);
+    (!mesh.is_empty()).then_some(mesh)
 }
 
 fn edges_of(ring: &[Point]) -> impl Iterator<Item = Edge> + '_ {
@@ -160,6 +174,30 @@ fn wall(mesh: &mut Vec<[f32; 3]>, a: Point, b: Point, ground: f32, top: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drops_roof_triangles_that_collapse_at_f32_precision() {
+        let outline = vec![
+            [100., 100.],
+            [110., 100.],
+            [110., 110.],
+            [105., 110.000_000_01],
+            [100., 110.],
+        ];
+        let mesh = clip_and_extrude(&[outline], 250., 0., 10.).unwrap();
+        let roof = mesh
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|triangle| triangle.iter().all(|point| point[1] == 10.));
+        let areas: Vec<_> = roof
+            .map(|[a, b, c]| {
+                ((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])).abs() / 2.
+            })
+            .collect();
+        assert!(areas.iter().all(|area| *area > 0.));
+        assert_eq!(areas.iter().sum::<f32>(), 100.);
+    }
 
     #[test]
     fn clips_concave_polygon_and_preserves_courtyard() {
