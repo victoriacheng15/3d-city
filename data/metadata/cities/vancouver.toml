@@ -1,3 +1,4 @@
 raw_directory = "data/raw"
+green_spaces = "parks-polygon-representation.geojson"
 # Approximate UTM Zone 10 coordinates of Queen Elizabeth Park.
 center_utm_metres = [491793, 5454334]

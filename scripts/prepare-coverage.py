@@ -57,15 +57,23 @@ def prepare(city):
                 "max": [point + shift for point, shift in zip(tile["max"], offset)],
             })
 
+    green_spaces = city.green_spaces if city.green_spaces and city.green_spaces.is_file() else None
     if city.dry_run:
         print(f"Dry run for {city.name}: read {city.footprints}")
         print(f"Would export footprints and prepare {len(copies)} GLBs from {len(cells)} squares in {city.assets}")
+        if green_spaces:
+            print(f"Would export green spaces from {green_spaces}")
         return
 
     subprocess.run([
         ROOT / "target" / "release" / "city-processor", "footprints",
         city.footprints, city.assets / "footprints", str(origin_east), str(origin_north),
     ], check=True)
+    if green_spaces:
+        subprocess.run([
+            ROOT / "target" / "release" / "city-processor", "areas",
+            green_spaces, city.assets / "green-spaces.json", str(origin_east), str(origin_north),
+        ], check=True)
     for source, target in copies:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)

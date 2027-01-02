@@ -19,6 +19,7 @@ class CityInputs:
     assets: Path
     center_utm: tuple[float, float] | None
     dry_run: bool = False
+    green_spaces: Path | None = None
 
 
 def city_name(name):
@@ -27,9 +28,11 @@ def city_name(name):
     return name
 
 
-def find_footprints(raw):
+def find_footprints(raw, green_spaces=None):
     candidates = []
     for path in sorted(raw.glob("*.geojson")):
+        if path == green_spaces:
+            continue
         with path.open() as source:
             data = json.load(source)
         if data.get("type") != "FeatureCollection":
@@ -56,8 +59,9 @@ def city_inputs(description):
     config = tomllib.loads(config_path.read_text()) if config_path.is_file() else {}
     raw = ROOT / config.get("raw_directory", f"data/raw/{name}")
     center = config.get("center_utm_metres")
+    green_spaces = raw / config["green_spaces"] if "green_spaces" in config else None
     try:
-        footprints = args.footprints or find_footprints(raw)
+        footprints = args.footprints or find_footprints(raw, green_spaces)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     return CityInputs(
@@ -68,4 +72,5 @@ def city_inputs(description):
         assets=ROOT / "apps" / "viewer" / "public" / "cities" / name,
         center_utm=None if center is None else tuple(center),
         dry_run=args.dry_run,
+        green_spaces=green_spaces,
     )

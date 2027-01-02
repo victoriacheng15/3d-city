@@ -290,6 +290,38 @@ pub fn export_footprints(
     Ok(())
 }
 
+/// Export local east/south polygon rings for a flat map layer.
+pub fn export_areas(input: &Path, output: &Path, origin: [f64; 2]) -> Result<(), ProcessError> {
+    let collection = read_footprints(input)?;
+    let mut areas = Vec::new();
+    for feature in collection.features {
+        let polygons = match feature.geometry {
+            Some(Geometry::Polygon(polygon)) => vec![polygon],
+            Some(Geometry::MultiPolygon(polygons)) => polygons,
+            _ => {
+                return Err(ProcessError::InvalidInput(
+                    "Expected polygon areas in the GeoJSON".into(),
+                ))
+            }
+        };
+        for polygon in polygons {
+            let mut rings = project_polygon(&polygon, origin)
+                .filter(|rings| !rings.is_empty())
+                .ok_or_else(|| ProcessError::InvalidInput("Invalid area polygon".into()))?;
+            for value in rings.iter_mut().flatten().flatten() {
+                *value = (*value * 100.).round() / 100.;
+            }
+            areas.push(rings);
+        }
+    }
+    fs::write(
+        output,
+        serde_json::to_vec(&areas).map_err(std::io::Error::other)?,
+    )?;
+    println!("Exported {} area polygons", areas.len());
+    Ok(())
+}
+
 fn project_polygon(polygon: &Polygon, origin: [f64; 2]) -> Option<Vec<Vec<[f64; 2]>>> {
     polygon
         .iter()

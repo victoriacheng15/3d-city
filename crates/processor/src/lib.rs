@@ -63,7 +63,7 @@ impl std::fmt::Display for ProcessError {
 
 impl std::error::Error for ProcessError {}
 
-pub use dataset::{export_footprints, process_dataset};
+pub use dataset::{export_areas, export_footprints, process_dataset};
 
 /// Export one already-clipped and triangulated footprint in local metres.
 /// Ground is relative to the scene origin. Absolute elevation stays in metadata.
@@ -135,13 +135,12 @@ mod tests {
 
     #[test]
     fn processes_the_geojson_fixture() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let output =
             std::env::temp_dir().join(format!("vancouver-fixture-{}.glb", std::process::id()));
         let request = ProcessRequest {
-            footprints: &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/footprint.geojson"),
-            sample_metadata: &root.join("data/metadata/vancouver-downtown.toml"),
+            footprints: &fixtures.join("footprint.geojson"),
+            sample_metadata: &fixtures.join("scene.toml"),
             lidar_tiles: &[],
             estimated_height_metres: None,
             output_glb: &output,
